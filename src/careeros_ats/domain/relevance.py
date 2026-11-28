@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, StringConstraints
 
 from careeros_ats.domain.artifact import Contract, Extracted, Extraction, Inconclusive
+from careeros_ats.domain.qualifications import QualificationAssessment
 
 TOKEN = re.compile(r"\.?\w+(?:[./-]\w+)*(?:\+\+|#)?")
 CONTEXT_CHARS = 40
@@ -62,7 +63,7 @@ class RelevanceFinding(Contract):
 class RelevanceAssessment(Extraction, OfferRef):
     relevance_version: Literal["mentions-v1"] = "mentions-v1"
     limitation: str = (
-        "CareerOS compares visible terms. Required levels and durations need confirmation. "
+        "CareerOS reports visible terms and checks against the confirmed profile when available. "
         "Employers decide eligibility and interview outcomes."
     )
 
@@ -73,6 +74,9 @@ class RelevanceEvaluated(RelevanceAssessment):
     requirements_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     requirements_status: EvaluationStatus
     findings: tuple[RelevanceFinding, ...]
+    qualification_assessment: QualificationAssessment | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class RelevanceInconclusive(RelevanceAssessment):

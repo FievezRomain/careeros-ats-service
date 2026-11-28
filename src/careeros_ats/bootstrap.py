@@ -9,9 +9,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from careeros_ats.adapters.documents import DocumentText
 from careeros_ats.adapters.http import create_app
+from careeros_ats.adapters.matching import HttpRequirementEvidence
 from careeros_ats.adapters.oidc import OidcVerifier
 from careeros_ats.adapters.resume import HttpResumeArtifacts
 from careeros_ats.application.extraction import ExtractText
+from careeros_ats.application.relevance import AssessRelevance
 
 
 class Settings(BaseSettings):
@@ -21,11 +23,14 @@ class Settings(BaseSettings):
     oidc_audience: str = Field(min_length=1)
     oidc_jwks_url: AnyHttpUrl
     resume_api_base_url: AnyHttpUrl
+    matching_api_base_url: AnyHttpUrl | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-    @field_validator("oidc_issuer", "oidc_jwks_url", "resume_api_base_url")
+    @field_validator("oidc_issuer", "oidc_jwks_url", "resume_api_base_url", "matching_api_base_url")
     @classmethod
-    def trusted_address(cls, url: AnyHttpUrl) -> AnyHttpUrl:
+    def trusted_address(cls, url: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        if url is None:
+            return None
         if url.username or url.password or url.query or url.fragment:
             raise ValueError("service URLs cannot contain credentials, queries or fragments")
         if url.scheme != "https" and url.host not in {"localhost", "127.0.0.1", "[::1]"}:
@@ -51,4 +56,11 @@ def create() -> FastAPI:
         str(config.oidc_issuer).rstrip("/"),
         config.oidc_audience,
     )
-    return create_app(ExtractText(artifacts, DocumentText()), verifier, client.close)
+    relevance = (
+        AssessRelevance(HttpRequirementEvidence(client, str(config.matching_api_base_url)))
+        if config.matching_api_base_url
+        else None
+    )
+    return create_app(
+        ExtractText(artifacts, DocumentText()), verifier, client.close, relevance=relevance
+    )

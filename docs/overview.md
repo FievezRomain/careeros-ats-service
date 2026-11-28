@@ -80,6 +80,34 @@ The scope of the score is document structure under the published CareerOS rubric
 An inconclusive extraction produces an inconclusive assessment with its
 reason and artifact identity.
 
+## V1 offer relevance assessment
+
+`GET /v1/resumes/{resume_id}/versions/{version}/artifacts/{format}/relevance`
+uses the extraction route's bearer and adds `matching:recommendations:read`.
+The required query parameters `opportunityGroupId` and `opportunityVersionId`
+select the exact offer. ATS reads the owned group's existing evidence via
+Matching's `GET /v1/recommendations/{group_id}/extraction`, with the caller's
+credential and correlation ID. Set `MATCHING_API_BASE_URL` to enable this read.
+
+The response identifies the resume digest, offer version and relevance version
+`mentions-v1`. An evaluated response also identifies the requirements extractor,
+the digest of the modeled evidence and its completeness. A term is retained
+when it occurs in a quoted source excerpt. ATS compares normalized, case-folded
+tokens on one extracted resume line, preserving characters significant to terms
+like C++ and .NET. A finding locates the first mention with its exact wording and
+bounded context, or marks the term `not_mentioned` with a correction conditional
+on verified experience. The comparison measures wording. Levels, experience
+duration, alternative qualifications and employer screening rules require
+separate evidence. The structural score remains available at `/structure`.
+
+Link-only offers, missing verified suggestions, changed offer versions and
+inconclusive resume extraction return an inconclusive report with a reason.
+The Matching read exposes the current evidence for the group, so changed
+versions are identified before any comparison. An inaccessible group or
+unavailable evidence with no Matching snapshot returns 404. A failed or invalid
+Matching response, or missing configuration, returns 503. Excerpts are
+returned only to the authorized caller and the response uses `Cache-Control: no-store`.
+
 ## Non-goals
 
 This service does not absorb responsibilities owned by another CareerOS service. Cross-service workflows are coordinated through explicit contracts rather than shared databases.

@@ -67,6 +67,11 @@ def test_health_and_openapi(client: tuple[TestClient, list[httpx2.Request]]) -> 
     assert "application/problem+json" in route["responses"]["422"]["content"]
     result = route["responses"]["200"]["content"]["application/json"]["schema"]
     assert result["discriminator"]["propertyName"] == "status"
+    structure = app.get("/openapi.json").json()["paths"][path.replace("/extraction", "/structure")][
+        "get"
+    ]
+    assert structure["security"] == route["security"]
+    assert structure["responses"]["422"] == route["responses"]["422"]
     assert not calls
 
 

@@ -19,8 +19,8 @@ See [docs/overview.md](docs/overview.md) and the central [CareerOS workspace](ht
 
 ## Status
 
-V1-030 exposes text extraction for an owned, immutable resume export. Structural
-checks, relevance findings and scoring are later increments.
+V1-030 exposes text extraction for an owned, immutable resume export.
+V1-031 adds documented structural checks and a versioned CareerOS technical score.
 
 For local development, configure the values from `.env.example`, install the
 locked environment and run:

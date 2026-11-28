@@ -27,10 +27,13 @@ from careeros_ats.domain.artifact import (
     Extracted,
     Inconclusive,
 )
+from careeros_ats.domain.structure import Evaluated, StructureInconclusive, assess_structure
 
 logger = logging.getLogger("careeros.ats")
 bearer = HTTPBearer(auto_error=False)
 Result = Annotated[Extracted | Inconclusive, Field(discriminator="status")]
+StructureResult = Annotated[Evaluated | StructureInconclusive, Field(discriminator="status")]
+ARTIFACT_PATH = "/v1/resumes/{resume_id}/versions/{version}/artifacts/{format}"
 
 
 class TokenVerifier(Protocol):
@@ -54,6 +57,16 @@ PROBLEMS = {
     404: ("artifact-not-found", "Artifact not found"),
     422: ("invalid-extraction-request", "Invalid extraction request"),
     503: ("artifact-unavailable", "Artifact service unavailable"),
+}
+ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
+    status: {
+        "model": Problem,
+        "content": {
+            "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+        },
+        "description": title,
+    }
+    for status, (_, title) in PROBLEMS.items()
 }
 
 
@@ -128,20 +141,9 @@ def create_app(
         return Health(status="ready")
 
     @app.get(
-        "/v1/resumes/{resume_id}/versions/{version}/artifacts/{format}/extraction",
+        ARTIFACT_PATH + "/extraction",
         response_model=Result,
-        responses={
-            status: {
-                "model": Problem,
-                "content": {
-                    "application/problem+json": {
-                        "schema": {"$ref": "#/components/schemas/Problem"},
-                    }
-                },
-                "description": title,
-            }
-            for status, (_, title) in PROBLEMS.items()
-        },
+        responses=ERROR_RESPONSES,
     )
     def extract(
         request: Request,
@@ -172,5 +174,13 @@ def create_app(
             raise HTTPException(422, "artifact-too-large") from None
         except ArtifactUnavailable:
             raise HTTPException(503) from None
+
+    @app.get(
+        ARTIFACT_PATH + "/structure", response_model=StructureResult, responses=ERROR_RESPONSES
+    )
+    def structure(
+        extraction: Annotated[Extracted | Inconclusive, Depends(extract)],
+    ) -> StructureResult:
+        return assess_structure(extraction)
 
     return app

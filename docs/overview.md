@@ -49,6 +49,37 @@ Configure `RESUME_API_BASE_URL` with the Resume service origin and set
 `OIDC_ISSUER`, `OIDC_AUDIENCE` and `OIDC_JWKS_URL` to the shared CareerOS
 token settings.
 
+## V1 structural assessment
+
+`GET /v1/resumes/{resume_id}/versions/{version}/artifacts/{format}/structure`
+uses the extraction route's scopes, ownership checks, parameters and errors.
+It returns the exact resume version, format, digest, extractor version and
+rubric version. The evaluation is computed from the final export on each request.
+
+The `structure-v1` rubric publishes these checks:
+
+| Rule | Points | Condition |
+| --- | ---: | --- |
+| `text_integrity` | 40 | Extracted lines use readable text characters. Replacement glyphs and characters in Unicode categories Cc, Co and Cs require attention. Tabs and line breaks are accepted. |
+| `section_headings` | 35 | At least one recognized heading has nonempty text beneath it before the next recognized heading. |
+| `experience_dates` | 25 | Each populated recognized experience section contains at least one standalone four-digit year from 1900 to 2099. This check applies when a populated experience section exists. |
+
+Heading matching uses full extracted lines, ignores case, accents, whitespace
+differences and one trailing colon. The experience labels are Experience,
+Experiences, Work Experience, Professional Experience, Expérience professionnelle
+and Expériences professionnelles. Other labels are Education, Formation, Skills,
+Technical Skills, Compétences, Projects, Projets, Certifications, Languages,
+Langues, Summary and Profil.
+
+Each check has a rule ID, status, weight and, when available, a one-based
+extracted line and concrete correction. A null line indicates document scope.
+`technicalScore` is 100 times earned points divided by applicable points,
+rounded to the nearest integer with halves rounded up. A passed check earns
+its weight. A check that does not apply is excluded from the denominator.
+The scope of the score is document structure under the published CareerOS rubric.
+An inconclusive extraction produces an inconclusive assessment with its
+reason and artifact identity.
+
 ## Non-goals
 
 This service does not absorb responsibilities owned by another CareerOS service. Cross-service workflows are coordinated through explicit contracts rather than shared databases.

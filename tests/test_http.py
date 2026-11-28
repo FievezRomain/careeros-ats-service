@@ -72,6 +72,14 @@ def test_health_and_openapi(client: tuple[TestClient, list[httpx2.Request]]) -> 
     ]
     assert structure["security"] == route["security"]
     assert structure["responses"]["422"] == route["responses"]["422"]
+    relevance = app.get("/openapi.json").json()["paths"][path.replace("/extraction", "/relevance")][
+        "get"
+    ]
+    assert relevance["security"] == route["security"]
+    queries = {
+        parameter["name"] for parameter in relevance["parameters"] if parameter["in"] == "query"
+    }
+    assert queries == {"opportunityGroupId", "opportunityVersionId"}
     assert not calls
 
 

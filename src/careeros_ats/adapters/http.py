@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal, Protocol, cast
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -19,6 +19,12 @@ from careeros_ats.application.extraction import (
     Denied,
     ExtractText,
 )
+from careeros_ats.application.relevance import (
+    REQUIREMENTS_READ,
+    AssessRelevance,
+    EvidenceNotFound,
+    EvidenceUnavailable,
+)
 from careeros_ats.domain.artifact import (
     MAX_VERSION,
     ArtifactFormat,
@@ -27,17 +33,26 @@ from careeros_ats.domain.artifact import (
     Extracted,
     Inconclusive,
 )
+from careeros_ats.domain.relevance import OfferRef, RelevanceEvaluated, RelevanceInconclusive
 from careeros_ats.domain.structure import Evaluated, StructureInconclusive, assess_structure
 
 logger = logging.getLogger("careeros.ats")
 bearer = HTTPBearer(auto_error=False)
 Result = Annotated[Extracted | Inconclusive, Field(discriminator="status")]
 StructureResult = Annotated[Evaluated | StructureInconclusive, Field(discriminator="status")]
+RelevanceResult = Annotated[
+    RelevanceEvaluated | RelevanceInconclusive, Field(discriminator="status")
+]
 ARTIFACT_PATH = "/v1/resumes/{resume_id}/versions/{version}/artifacts/{format}"
 
 
 class TokenVerifier(Protocol):
     def verify(self, token: str) -> Actor: ...
+
+
+class Identity(Contract):
+    actor: Actor
+    credential: SecretStr
 
 
 class Health(Contract):
@@ -57,6 +72,11 @@ PROBLEMS = {
     404: ("artifact-not-found", "Artifact not found"),
     422: ("invalid-extraction-request", "Invalid extraction request"),
     503: ("artifact-unavailable", "Artifact service unavailable"),
+}
+SPECIFIC_PROBLEMS = {
+    (422, "artifact-too-large"): "Artifact exceeds the size limit",
+    (404, "offer-evidence-not-found"): "Offer evidence not found",
+    (503, "requirements-unavailable"): "Offer requirement evidence unavailable",
 }
 ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     status: {
@@ -86,7 +106,11 @@ def _problem(request: Request, status: int, code: str, title: str) -> JSONRespon
 
 
 def create_app(
-    use_case: ExtractText, verifier: TokenVerifier, close: Callable[[], None] | None = None
+    use_case: ExtractText,
+    verifier: TokenVerifier,
+    close: Callable[[], None] | None = None,
+    *,
+    relevance: AssessRelevance | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -123,8 +147,10 @@ def create_app(
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
-        if exc.status_code == 422 and exc.detail == "artifact-too-large":
-            return _problem(request, 422, "artifact-too-large", "Artifact exceeds the size limit")
+        if isinstance(exc.detail, str) and (
+            title := SPECIFIC_PROBLEMS.get((exc.status_code, exc.detail))
+        ):
+            return _problem(request, exc.status_code, exc.detail, title)
         code, title = PROBLEMS.get(exc.status_code, ("request-failed", "Request failed"))
         return _problem(request, exc.status_code, code, title)
 
@@ -140,6 +166,22 @@ def create_app(
     def readiness() -> Health:
         return Health(status="ready")
 
+    def authenticate(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> Identity:
+        if credentials is None:
+            raise HTTPException(401)
+        token = credentials.credentials
+        try:
+            return Identity(actor=verifier.verify(token), credential=SecretStr(token))
+        except ValueError:
+            raise HTTPException(401) from None
+
+    def relevance_identity(identity: Annotated[Identity, Depends(authenticate)]) -> Identity:
+        if REQUIREMENTS_READ not in identity.actor.scopes:
+            raise HTTPException(403)
+        return identity
+
     @app.get(
         ARTIFACT_PATH + "/extraction",
         response_model=Result,
@@ -150,20 +192,13 @@ def create_app(
         resume_id: UUID,
         version: Annotated[int, Path(gt=0, le=MAX_VERSION)],
         format: ArtifactFormat,
-        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+        identity: Annotated[Identity, Depends(authenticate)],
     ) -> Result:
-        if credentials is None:
-            raise HTTPException(401)
-        token = credentials.credentials
-        try:
-            actor = verifier.verify(token)
-        except ValueError:
-            raise HTTPException(401) from None
         try:
             return use_case.execute(
-                actor,
+                identity.actor,
                 ArtifactRef(resume_id=resume_id, version=version, format=format),
-                SecretStr(token),
+                identity.credential,
                 cast(UUID, request.state.correlation_id),
             )
         except Denied:
@@ -182,5 +217,35 @@ def create_app(
         extraction: Annotated[Extracted | Inconclusive, Depends(extract)],
     ) -> StructureResult:
         return assess_structure(extraction)
+
+    @app.get(
+        ARTIFACT_PATH + "/relevance", response_model=RelevanceResult, responses=ERROR_RESPONSES
+    )
+    def evaluate_relevance(
+        request: Request,
+        identity: Annotated[Identity, Depends(relevance_identity)],
+        extraction: Annotated[Extracted | Inconclusive, Depends(extract)],
+        opportunity_group_id: Annotated[UUID, Query(alias="opportunityGroupId")],
+        opportunity_version_id: Annotated[UUID, Query(alias="opportunityVersionId")],
+    ) -> RelevanceResult:
+        if relevance is None:
+            raise HTTPException(503, "requirements-unavailable")
+        try:
+            return relevance.execute(
+                identity.actor,
+                extraction,
+                OfferRef(
+                    opportunity_group_id=opportunity_group_id,
+                    opportunity_version_id=opportunity_version_id,
+                ),
+                identity.credential,
+                cast(UUID, request.state.correlation_id),
+            )
+        except Denied:
+            raise HTTPException(403) from None
+        except EvidenceNotFound:
+            raise HTTPException(404, "offer-evidence-not-found") from None
+        except EvidenceUnavailable:
+            raise HTTPException(503, "requirements-unavailable") from None
 
     return app

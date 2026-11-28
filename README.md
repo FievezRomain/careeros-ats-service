@@ -5,9 +5,9 @@ Validate final resume artifacts for extractability, structure, readability and j
 ## Scope
 
 - **Owns:** Versioned validation reports and internal compatibility scores.
-- **Inputs:** Final PDF/DOCX artifact, profile version and job version.
+- **Inputs:** Final PDF/DOCX artifact and source-quoted requirements for an offer version.
 - **Outputs:** Blocking findings, warnings and evidence-based recommendations.
-- **Dependencies:** resume, profile and job services.
+- **Dependencies:** Resume and Matching services.
 
 ## Safety baseline
 
@@ -21,6 +21,7 @@ See [docs/overview.md](docs/overview.md) and the central [CareerOS workspace](ht
 
 V1-030 exposes text extraction for an owned, immutable resume export.
 V1-031 adds documented structural checks and a versioned CareerOS technical score.
+V1-032 publishes a separate relevance report backed by the selected offer's source quotations.
 
 For local development, configure the values from `.env.example`, install the
 locked environment and run:

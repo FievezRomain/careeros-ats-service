@@ -108,6 +108,21 @@ unavailable evidence with no Matching snapshot returns 404. A failed or invalid
 Matching response, or missing configuration, returns 503. Excerpts are
 returned only to the authorized caller and the response uses `Cache-Control: no-store`.
 
+### Qualification findings
+
+The relevance report can also include `qualificationAssessment` for the owned
+Matching evaluation whose opportunity version and profile snapshot match the
+request and the immutable Resume version registry entry. ATS verifies the
+artifact digest against the registry before using that profile snapshot.
+
+Each finding exposes the offer statement, required and confirmed values with
+their unit, and the confirmed fact identifier when available. A proven
+shortfall against an explicit mandatory minimum is an `error` that can affect
+eligibility. Optional shortfalls and unknown facts are `warning` findings.
+An offer or profile version mismatch suppresses qualification findings and
+reports the mismatch. The evaluation identifies CareerOS evidence for a
+potential eligibility risk. The employer controls the actual hiring decision.
+
 ## Non-goals
 
 This service does not absorb responsibilities owned by another CareerOS service. Cross-service workflows are coordinated through explicit contracts rather than shared databases.

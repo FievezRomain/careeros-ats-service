@@ -57,7 +57,9 @@ def create() -> FastAPI:
         config.oidc_audience,
     )
     relevance = (
-        AssessRelevance(HttpRequirementEvidence(client, str(config.matching_api_base_url)))
+        AssessRelevance(
+            HttpRequirementEvidence(client, str(config.matching_api_base_url)), artifacts
+        )
         if config.matching_api_base_url
         else None
     )

@@ -19,7 +19,17 @@ See [docs/overview.md](docs/overview.md) and the central [CareerOS workspace](ht
 
 ## Status
 
-Architecture and security baseline. Functional implementation will be added incrementally with tests and versioned contracts.
+V1-030 exposes text extraction for an owned, immutable resume export. Structural
+checks, relevance findings and scoring are later increments.
+
+For local development, configure the values from `.env.example`, install the
+locked environment and run:
+
+```shell
+uv sync --locked --all-groups
+uv run uvicorn careeros_ats.bootstrap:create --factory --no-access-log
+uv run pytest
+```
 
 ## License
 
